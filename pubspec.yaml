@@ -1,0 +1,17 @@
+name: yemen_maps
+description: Yemen offline topographic and GPS navigation app.
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.3.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_map: ^7.0.2
+  latlong2: ^0.9.1
+  geolocator: ^13.0.1
+
+flutter:
+  uses-material-design: true
