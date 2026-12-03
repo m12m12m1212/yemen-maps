@@ -8,6 +8,7 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -15,14 +16,17 @@ jobs:
       - name: Set up Java
         uses: actions/setup-java@v4
         with:
-          distribution: 'temurin'
+          distribution: temurin
           java-version: '17'
 
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
           flutter-version: '3.24.0'
-          channel: 'stable'
+          channel: stable
+
+      - name: Create Android project files
+        run: flutter create --platforms=android .
 
       - name: Install dependencies
         run: flutter pub get
@@ -35,3 +39,4 @@ jobs:
         with:
           name: yemen-maps-apk
           path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
