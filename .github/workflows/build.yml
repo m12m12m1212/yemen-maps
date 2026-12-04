@@ -1,3 +1,38 @@
+name: Build APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: Ensure Android project exists
+        run: |
+          if [ ! -d "android" ]; then
+            flutter create --platforms=android .
+          fi
+
+      - name: Get Flutter dependencies
+        run: flutter pub get
+
       - name: Set Android compile SDK
         env:
           COMPILE_SDK: "35"
@@ -8,31 +43,61 @@
           from pathlib import Path
 
           sdk = os.environ["COMPILE_SDK"]
+
           candidates = [
               Path("android/app/build.gradle.kts"),
               Path("android/app/build.gradle"),
           ]
-
-          gradle_file = next((p for p in candidates if p.exists()), None)
-          if gradle_file is None:
+          app_gradle = next((p for p in candidates if p.exists()), None)
+          if app_gradle is None:
               raise SystemExit("Could not find android/app/build.gradle or build.gradle.kts")
 
-          text = gradle_file.read_text(encoding="utf-8")
+          text = app_gradle.read_text(encoding="utf-8")
 
-          if re.search(rf"\bcompileSdk(?:Version)?\s*=?\s*{re.escape(sdk)}\b", text):
-              print(f"Compile SDK is already {sdk} in {gradle_file}")
-              raise SystemExit(0)
+          if not re.search(rf"\bcompileSdk(?:Version)?\s*=?\s*{re.escape(sdk)}\b", text):
+              updated, count = re.subn(
+                  r"(\bcompileSdk(?:Version)?\s*=?\s*)flutter\.compileSdkVersion\b",
+                  rf"\g<1>{sdk}",
+                  text,
+                  count=1,
+              )
+              if count == 0:
+                  updated, count = re.subn(
+                      r"(\bcompileSdk(?:Version)?\s*=?\s*)\d+\b",
+                      rf"\g<1>{sdk}",
+                      text,
+                      count=1,
+                  )
+              if count > 0:
+                  app_gradle.write_text(updated, encoding="utf-8")
 
-          updated, count = re.subn(
-              r"(\bcompileSdk(?:Version)?\s*=?\s*)flutter\.compileSdkVersion\b",
-              rf"\g<1>{sdk}",
-              text,
-              count=1,
-          )
+          root_gradle = Path("android/build.gradle")
+          if root_gradle.exists():
+              root_text = root_gradle.read_text(encoding="utf-8")
+              marker = "// AUTO_SUBPROJECTS_COMPILE_SDK"
+              if marker not in root_text:
+                  hook = f"""
+          {marker}
+          subprojects {{
+              afterEvaluate {{ project ->
+                  if (project.hasProperty('android')) {{
+                      project.android {{
+                          compileSdk = {sdk}
+                      }}
+                  }}
+              }}
+          }}
+          """
+                  root_gradle.write_text(root_text + "\n" + hook, encoding="utf-8")
 
-          if count == 0:
-              raise SystemExit(f"Could not find a supported compile SDK setting in {gradle_file}")
-
-          gradle_file.write_text(updated, encoding="utf-8")
-          print(f"Set compile SDK to {sdk} in {gradle_file}")
+          print(f"Configured compileSdk = {sdk}")
           PY
+
+      - name: Build release APK
+        run: flutter build apk --release
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-release-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
