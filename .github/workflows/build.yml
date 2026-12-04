@@ -33,16 +33,18 @@ jobs:
       - name: Get Flutter dependencies
         run: flutter pub get
 
-      - name: Set Android compile SDK
+      - name: Configure Android SDK and Permissions
         env:
-          COMPILE_SDK: "35"
+          COMPILE_SDK: "36"
+          MIN_SDK: "21"
         run: |
           python3 - <<'PY'
           import os
           import re
           from pathlib import Path
 
-          sdk = os.environ["COMPILE_SDK"]
+          compile_sdk = os.environ["COMPILE_SDK"]
+          min_sdk = os.environ["MIN_SDK"]
 
           candidates = [
               Path("android/app/build.gradle.kts"),
@@ -54,23 +56,25 @@ jobs:
 
           text = app_gradle.read_text(encoding="utf-8")
 
-          if not re.search(rf"\bcompileSdk(?:Version)?\s*=?\s*{re.escape(sdk)}\b", text):
-              updated, count = re.subn(
-                  r"(\bcompileSdk(?:Version)?\s*=?\s*)flutter\.compileSdkVersion\b",
-                  rf"\g<1>{sdk}",
-                  text,
-                  count=1,
-              )
-              if count == 0:
-                  updated, count = re.subn(
-                      r"(\bcompileSdk(?:Version)?\s*=?\s*)\d+\b",
-                      rf"\g<1>{sdk}",
-                      text,
-                      count=1,
-                  )
-              if count > 0:
-                  app_gradle.write_text(updated, encoding="utf-8")
+          # Set compileSdk
+          text, c1 = re.subn(
+              r"(\bcompileSdk(?:Version)?\s*=?\s*)(?:flutter\.compileSdkVersion|\d+)\b",
+              rf"\g<1>{compile_sdk}",
+              text,
+              count=1,
+          )
 
+          # Set minSdk
+          text, c2 = re.subn(
+              r"(\bminSdk(?:Version)?\s*=?\s*)(?:flutter\.minSdkVersion|\d+)\b",
+              rf"\g<1>{min_sdk}",
+              text,
+              count=1,
+          )
+
+          app_gradle.write_text(text, encoding="utf-8")
+
+          # Apply compileSdk to subprojects (e.g., geolocator_android)
           root_gradle = Path("android/build.gradle")
           if root_gradle.exists():
               root_text = root_gradle.read_text(encoding="utf-8")
@@ -82,7 +86,7 @@ jobs:
               afterEvaluate {{ project ->
                   if (project.hasProperty('android')) {{
                       project.android {{
-                          compileSdk = {sdk}
+                          compileSdk = {compile_sdk}
                       }}
                   }}
               }}
@@ -90,7 +94,20 @@ jobs:
           """
                   root_gradle.write_text(root_text + "\n" + hook, encoding="utf-8")
 
-          print(f"Configured compileSdk = {sdk}")
+          # Add location permissions to AndroidManifest.xml
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          if manifest.exists():
+              m_text = manifest.read_text(encoding="utf-8")
+              perms = [
+                  '<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />',
+                  '<uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />',
+              ]
+              for perm in perms:
+                  if perm not in m_text:
+                      m_text = m_text.replace("<application", f"    {perm}\n    <application", 1)
+              manifest.write_text(m_text, encoding="utf-8")
+
+          print(f"Configured compileSdk={compile_sdk}, minSdk={min_sdk}, and GPS permissions")
           PY
 
       - name: Build release APK
