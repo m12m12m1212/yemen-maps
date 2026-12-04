@@ -1,23 +1,38 @@
       - name: Set Android compile SDK
+        env:
+          COMPILE_SDK: "35"
         run: |
           python3 - <<'PY'
+          import os
+          import re
           from pathlib import Path
 
-          gradle_file = Path("android/app/build.gradle")
-          contents = gradle_file.read_text()
+          sdk = os.environ["COMPILE_SDK"]
+          candidates = [
+              Path("android/app/build.gradle.kts"),
+              Path("android/app/build.gradle"),
+          ]
 
-          replacements = (
-              ("compileSdk = flutter.compileSdkVersion", "compileSdk = 35"),
-              ("compileSdkVersion flutter.compileSdkVersion", "compileSdkVersion 35"),
+          gradle_file = next((p for p in candidates if p.exists()), None)
+          if gradle_file is None:
+              raise SystemExit("Could not find android/app/build.gradle or build.gradle.kts")
+
+          text = gradle_file.read_text(encoding="utf-8")
+
+          if re.search(rf"\bcompileSdk(?:Version)?\s*=?\s*{re.escape(sdk)}\b", text):
+              print(f"Compile SDK is already {sdk} in {gradle_file}")
+              raise SystemExit(0)
+
+          updated, count = re.subn(
+              r"(\bcompileSdk(?:Version)?\s*=?\s*)flutter\.compileSdkVersion\b",
+              rf"\g<1>{sdk}",
+              text,
+              count=1,
           )
 
-          for old, new in replacements:
-              if old in contents:
-                  gradle_file.write_text(contents.replace(old, new, 1))
-                  print(f"Set compile SDK to 35 in {gradle_file}")
-                  break
-          else:
-              raise SystemExit(
-                  f"Could not find Flutter compile SDK setting in {gradle_file}"
-              )
+          if count == 0:
+              raise SystemExit(f"Could not find a supported compile SDK setting in {gradle_file}")
+
+          gradle_file.write_text(updated, encoding="utf-8")
+          print(f"Set compile SDK to {sdk} in {gradle_file}")
           PY
